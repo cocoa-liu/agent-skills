@@ -116,7 +116,15 @@ Keep required sections. Mark an inapplicable check as N/A where appropriate. For
 
 For multiple independent PRs, treat each as a separate task. Finish understanding the request, analyzing the diff, checking the evidence, drafting, and reviewing one PR before starting the next. Do not substitute one PR's analysis or verification results for another's.
 
-Deliver each PR's proposed title and body in its own Markdown file for user review, unless the user requests another format. Keep that draft out of the PR diff unless requested. Publish or update the remote PR only with the user's authorization. Honor existing explicit authorization without asking again.
+Deliver each PR's proposed title and body in its own Markdown file for user review, unless the user requests another format. Generate a self-contained local HTML preview from the same draft and local commits, with three tabs like a GitHub pull request:
+
+- Conversation: show the proposed title and rendered PR body.
+- Commits: list the commits in order and let the user open each commit's diff.
+- Files changed: use a compact file tree on the left and show the full PR diff against the target base on the right in a single column, with `-` for removals and `+` for additions.
+
+Use [the local PR review example](../examples/pr-review.html) as the visual reference for the header and file tree, and populate the preview from the current PR’s draft, commits, and diff.
+
+Keep the review files outside the PR diff unless requested. Once the user approves the version shown, push the branch and create or update the PR. If the draft or commits change before publication, refresh the preview for approval.
 
 Before finishing, ask:
 
