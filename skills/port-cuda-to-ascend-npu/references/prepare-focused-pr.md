@@ -15,13 +15,18 @@ Before preparing the PR, inspect the branch diff against the target base, along 
 
 Once the intended outcome is clear, select only the changes needed to deliver or verify it. Group them into local commits by engineering purpose rather than by file or investigation order. Check the final diff against the target base and confirm which verification results apply. Only then draft or revise the PR title and body.
 
-The purpose of splitting commits is to reduce the amount of information a maintainer must consider at once to understand and review a change. The same logical grouping helps the agent reason about and explain the patch without mixing unrelated details.
+Give each commit one engineering purpose so a maintainer can review it in isolation. Keep related implementation and regression tests together when they serve the same purpose. A single cohesive fix can use a single commit.
 
-Split distinct logical changes into separate, cohesive commits. Keep related implementation and regression tests together when they serve the same purpose.
+Organize Modifications around the problems the final patch solves. For each problem, explain what goes wrong or what capability is missing, then state the chosen solution before listing files. Lead each file entry with its path or symbol and explain what changed there or which behavior its test verifies. When several changes solve one problem together, introduce that problem once and group the files by the part of the solution they implement. Add commit links after the explanation when they help a reviewer navigate.
 
-In Modifications, explain what each logical change achieves, why it is needed, and where a reviewer can find its implementation and verification. Name the relevant files or symbols together when they serve one purpose. Keep the explanation consistent with the logical commit structure.
+[SGLang-Omni PR #4838](https://github.com/sgl-project/sglang-omni/pull/4838) illustrates cohesive commits, file-level explanations, and how to report accuracy and benchmark results in the target repository's template. Here is its decoder weight fix rewritten in the order above.
 
-Do not split commits merely by file or force multiple commits for a single cohesive fix.
+> **Make Ascend normalization use the newly loaded decoder weights**
+>
+> Drama 3 copies decoder weights directly, bypassing the load hook that updates the `gemma_weight` buffer read by Ascend residual RMSNorm. Refresh the buffer after all decoder weights have been loaded.
+>
+> - `weights.py` — Walk the decoder's `GemmaRMSNorm` modules and call `refresh_gemma_weight()` on each one.
+> - `test_audio_decoder.py` — Check that every decoder norm's `gemma_weight` equals its newly loaded weight plus one.
 
 Use this reasoning spine where it helps:
 
@@ -86,7 +91,7 @@ Keep required sections. Mark an inapplicable check as N/A where appropriate. For
    | Section | What to communicate first |
    |---|---|
    | Motivation | Why the PR is needed and what outcome it aims to deliver |
-   | Modifications | What each change achieves, followed by why and which files implement it |
+   | Modifications | The problem and chosen solution, followed by each relevant file's contribution |
    | Related Issues / PRs | The relevant issue or PR and its relationship to this change |
    | Accuracy Test | The main finding supported by the accuracy results |
    | Benchmark & Profiling | The most important performance or profiling finding |
@@ -130,19 +135,10 @@ Before finishing, ask:
 
 Can a maintainer who did not participate in the discussion understand why the change is needed, how the code achieves the intended outcome, and what the verification supports?
 
+Read each Modifications group with the commit links hidden. Before the first file entry, can you identify the problem and the chosen solution? Do the file entries show where to review that solution and any corresponding tests? Revise any group that leaves the reader to reconstruct the answer from the diff.
+
 Remove content that does not help that judgment and supply missing essential evidence. If this review exposes uncertainty about the task itself, ask the user rather than covering it with more prose.
 
 ## Optional example: patch scope, commit grouping, and PR sections
 
-In <https://github.com/sgl-project/sglang-omni/pull/3295>, notice how the author keeps the patch focused on the changes needed to deliver and verify NPU support, leaving out code used only during investigation. The author groups those changes into [commits](https://github.com/sgl-project/sglang-omni/pull/3295/commits) by engineering purpose, links each `Modifications` item to its corresponding commit, and uses separate sections for motivation, accuracy, and performance.
-
-Use this example only for those organizational choices. For your PR, choose the commits your change needs, follow the target repository's current template, and base the title, technical explanation, and test claims on your own diff and evidence.
-
-| Problem | Logical change / Commit |
-|---|---|
-| The audio_decode stage rejects NPU | Allow audio_decode on NPU |
-| Reference audio loading requires TorchCodec | Support reference audio loading without TorchCodec |
-| The NPU backend lacks the required joint-RoPE implementation | Implement a platform joint-RoPE kernel |
-| The Ming-Omni-TTS ISTFT fold fails on the tested Ascend configuration | Implement platform overlap-add |
-| Streaming AudioVAE graph capture directly calls CUDA | Make graph capture device-agnostic |
-| NPU deployment needs configuration and documentation | Add NPU configuration and cookbook notes |
+In <https://github.com/sgl-project/sglang-omni/pull/3295>, notice how the patch includes only the changes needed to deliver and verify NPU support. The author groups [commits](https://github.com/sgl-project/sglang-omni/pull/3295/commits) by engineering purpose and separates motivation, accuracy, and performance. Use these choices where they fit the current patch and the target repository's template.
