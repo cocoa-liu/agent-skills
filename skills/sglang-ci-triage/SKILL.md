@@ -36,6 +36,8 @@ Record:
 
 > Note: `fetch_ci_job.sh` automatically falls back from `gh run view --job --log` to `gh api repos/<repo>/actions/jobs/<job_id>/logs` when the former returns empty output (common on some self-hosted / Ascend NPU runners).
 
+Before reading failure logs, check the run and job status for the requested attempt. For `action_required`, skipped jobs, queued work or a failed finish job with no executed tests, consult [gate diagnostics](references/patterns.md#0-workflow-gates-and-execution-state). Report the blocker and who can resolve it. Continue investigating any independent executed failures. Record the SHA actually checked out by the test, especially for `pull_request_target`.
+
 ### Step 2: Separate Root Cause from Fail-Fast Cascades
 
 SGLang CI has 4 fail-fast layers (consult `.agents/skills/ci-workflow-guide/SKILL.md` if present):
@@ -81,7 +83,7 @@ Choose the attribution path by `event`:
      ```
      Also check full `git log --oneline <LAST_PASS_SHA>..<FIRST_FAIL_SHA>` if the regression could come from shared infra/layers.
 
-Classify into exactly one primary category:
+For each executed failure, choose the best supported category independently. Use `Unresolved` when evidence is insufficient. Record gates separately.
 1. `PR Regression` — introduced by the PR itself
 2. `Main Regression` — introduced by a commit already merged to `main`
 3. `Hardware / Runner Specific` — triggered only on specific GPU/NPU architecture, runner host, or driver
@@ -91,25 +93,37 @@ Classify into exactly one primary category:
 
 Consult `references/patterns.md` for known failure patterns and diagnostic shortcuts.
 
-### Step 5: Verify in Source Code
+### Step 5: Verify the failing path and current upstream state
 
-Inspect the suspect commit diffs (`git show <SHA>`) and current source files (or `git show <HEAD_SHA>:<path>` if local HEAD differs significantly):
+Use the tested SHA for the historical diagnosis. Before recommending a fix, resolve the current official main SHA with `gh api repos/sgl-project/sglang/commits/main --jq .sha`. Inspect subsequent changes to the relevant files, reverts, and open/merged PRs or issues mentioning the suspect PR, symbol or test. For a main regression, check ancestry before using `git log <FAIL_SHA>..<MAIN_SHA> -- <paths>`. For a diverged PR compare its merge base, tested head and current main separately. Check whether the same case actually ran on comparable hardware after a change.
+
+Record one upstream status per case with a SHA or link:
+- `OPEN` — current evidence reproduces the failure.
+- `FIX_IN_PROGRESS` — an open PR addresses the same failure.
+- `REVERTED_PENDING_VERIFY` or `FIX_PENDING_VERIFY` — relevant change reverted or patched, comparable rerun pending.
+- `FIXED_UPSTREAM` — landed change and a passing comparable case confirmed.
+- `UNKNOWN` — missing history, unavailable upstream, or ambiguous match. State the missing evidence.
+
+For each causal claim, use the highest supported evidence level:
+- **L1 Suspected** — signature or timing suggests a candidate.
+- **L2 Code verified** — source confirms the conditional path given the recorded configuration.
+- **L3 Reproduced** — a comparable run reproduces the symptom.
+- **L4 Confirmed** — a controlled comparison isolates the change causing it.
+
+A reproduced symptom can still have an L1 cause. A combined revert cannot isolate one commit.
+
+Inspect suspect diffs with `git show <SHA>` and source at the tested revision with `git show <TESTED_SHA>:<path>`.
 - Trace the exact execution path on the target hardware (note platform guards like `current_platform.is_cuda()`, default config inheritance, and quantization/precision flags).
-- Distinguish **product bug**, **unintended default/config side effect**, **legitimate numerical trajectory shift needing GT refresh**, **test fragility**, and **CI resource/timeout misconfiguration**.
-- When proposing fixes for cross-platform code (especially shared framework/stage/model layers), prefer platform-agnostic config or abstraction fixes over scattered hardware-specific branches (`is_npu()` / `is_cuda()`).
+- Distinguish **product bug**, **unintended default/config side effect**, **verified numerical shift that may warrant a GT refresh**, **test fragility**, and **CI resource/timeout misconfiguration**.
+- For code regressions compare the last good, failing and proposed paths side by side. Trace inherited defaults, runtime overrides, guards, shared components and the upstream optimization's intent. Label projected behavior and unmeasured metrics.
+- For shared changes, compare affected hardware, model variants/resolutions, production versus CI, explicit overrides, latency, memory and output quality. Explain which callers need the change and why. Prefer a scoped configuration default when evidence supports that scope.
+- For worked examples see [MOVA latency](references/cases/mova-vae-tiling.md) and [Wan consistency](references/cases/wan-umt5-drift.md).
 
-### Step 6: Deliver Concise, Evidence-Driven Output
+### Step 6: Deliver concise, evidence-driven output
 
-Structure the response concisely with:
-1. **Summary**: Workflow/Job, event/branch/SHA, runner/hardware/image, attribution category, and regression window (if applicable).
-2. **Per-Failure Breakdown** (if multiple cases failed, analyze each independently):
-   - Failure signature (exact test name + key metrics/error excerpt)
-   - Historical comparison (passing vs failing metrics)
-   - Suspect commit SHA + PR number
-   - Causal chain with relative file paths and `:line` numbers
-   - Minimal fix / next-step recommendation (code fix, GT refresh, `/rerun-test`, or infra escalation)
+Use [the report template](references/report-template.md) for saved reports. In chat, summarize the run and each independent failure with its signature, historical comparison, category, evidence level, suspect SHA/PR, source paths and lines, upstream status and next action. Include the path comparison and impact assessment for code regressions. For a blocked workflow give the gate evidence and next action only.
 
-Optionally, if the user asks to save a report, write it to `${SGLANG_CI_TRIAGE_DIR:-/tmp/sglang-ci-triage}/reports/<run_id>-<job_id>.md`.
+When asked to save a report, use the requested location or `${SGLANG_CI_TRIAGE_DIR:-/tmp/sglang-ci-triage}/reports/<run_id>-<job_id>.md`.
 
 ## Related SGLang Repo Skills (Use When Needed)
 

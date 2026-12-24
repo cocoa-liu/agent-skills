@@ -38,13 +38,12 @@ fi
 echo "=== Repo: ${REPO} | Run: ${RUN_ID} | Job: ${JOB_ID:-<none>} ==="
 
 META_FILE="${LOG_DIR}/run-${RUN_ID}.json"
-if [[ ! -s "${META_FILE}" ]]; then
-  gh run view "${RUN_ID}" --repo "${REPO}" \
-    --json databaseId,workflowName,displayTitle,event,headBranch,headSha,status,conclusion,createdAt,updatedAt,url,jobs \
-    > "${META_FILE}"
-fi
+gh run view "${RUN_ID}" --repo "${REPO}" \
+  --json databaseId,workflowName,displayTitle,event,headBranch,headSha,status,conclusion,createdAt,updatedAt,url,jobs \
+  > "${META_FILE}"
 
-python3 - "${META_FILE}" "${JOB_ID}" <<'PY'
+metadata_status=0
+python3 - "${META_FILE}" "${JOB_ID}" <<'PY' || metadata_status=$?
 import json, sys
 
 meta_path, target_job_id = sys.argv[1], sys.argv[2]
@@ -61,24 +60,38 @@ print(f"Created  : {data.get('createdAt')}")
 print(f"URL      : {data.get('url')}")
 
 jobs = data.get("jobs") or []
-bad = [j for j in jobs if j.get("conclusion") in ("failure", "cancelled", "timed_out")]
+bad = [j for j in jobs if j.get("conclusion") != "success"]
 print(f"\nNon-success jobs ({len(bad)} / {len(jobs)}):")
 for j in bad:
     mark = " <-- TARGET" if target_job_id and str(j.get("databaseId")) == target_job_id else ""
-    print(f"  - [{j.get('conclusion')}] {j.get('name')} (id={j.get('databaseId')}){mark}")
+    print(f"  - [{j.get('conclusion') or j.get('status')}] {j.get('name')} (id={j.get('databaseId')}){mark}")
     for s in j.get("steps") or []:
         if s.get("conclusion") in ("failure", "cancelled", "timed_out"):
             print(f"      step failed: {s.get('name')} ({s.get('conclusion')})")
 
+fetch = False
 if target_job_id:
     found = [j for j in jobs if str(j.get("databaseId")) == target_job_id]
     if found:
         j = found[0]
+        fetch = j.get("conclusion") in ("success", "failure", "cancelled", "timed_out", "neutral")
         print(f"\nTarget job detail: {j.get('name')} | conclusion={j.get('conclusion')} | started={j.get('startedAt')} | completed={j.get('completedAt')}")
         print(f"  url: {j.get('url')}")
     else:
         print(f"\nWarning: job {target_job_id} not found in run metadata.")
+if data.get("conclusion") == "action_required" or any(j.get("conclusion") == "action_required" for j in jobs):
+    print("Action required: inspect the Actions banner and fork approval status.")
+if target_job_id and not fetch:
+    print("Check execution status, gate outputs and run attempt before requesting logs.")
+if not fetch:
+    sys.exit(3)  # Metadata only; no completed target log to inspect.
 PY
+
+case "${metadata_status}" in
+  3) exit 0 ;;
+  0) ;;
+  *) exit "${metadata_status}" ;;
+esac
 
 if [[ -n "${JOB_ID}" ]]; then
   LOG_FILE="${LOG_DIR}/run-${RUN_ID}-job-${JOB_ID}.log"
