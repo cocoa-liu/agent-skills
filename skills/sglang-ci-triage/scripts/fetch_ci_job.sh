@@ -69,7 +69,7 @@ for j in bad:
         if s.get("conclusion") in ("failure", "cancelled", "timed_out"):
             print(f"      step failed: {s.get('name')} ({s.get('conclusion')})")
 
-fetch = False
+fetch = bool(target_job_id)
 if target_job_id:
     found = [j for j in jobs if str(j.get("databaseId")) == target_job_id]
     if found:
@@ -78,7 +78,7 @@ if target_job_id:
         print(f"\nTarget job detail: {j.get('name')} | conclusion={j.get('conclusion')} | started={j.get('startedAt')} | completed={j.get('completedAt')}")
         print(f"  url: {j.get('url')}")
     else:
-        print(f"\nWarning: job {target_job_id} not found in run metadata.")
+        print(f"\nJob {target_job_id} is absent from the latest attempt. Trying its log by ID.")
 if data.get("conclusion") == "action_required" or any(j.get("conclusion") == "action_required" for j in jobs):
     print("Action required: inspect the Actions banner and fork approval status.")
 if target_job_id and not fetch:
@@ -98,11 +98,18 @@ if [[ -n "${JOB_ID}" ]]; then
   if [[ ! -s "${LOG_FILE}" ]]; then
     echo ""
     echo "Fetching log for job ${JOB_ID} -> ${LOG_FILE} ..."
-    gh run view "${RUN_ID}" --repo "${REPO}" --job "${JOB_ID}" --log > "${LOG_FILE}" 2>&1 || true
-    if [[ ! -s "${LOG_FILE}" ]]; then
+    tmp_log="$(mktemp "${LOG_FILE}.XXXXXX")"
+    trap 'rm -f -- "$tmp_log"' EXIT
+    if ! gh run view "${RUN_ID}" --repo "${REPO}" --job "${JOB_ID}" --log > "$tmp_log" || [[ ! -s "$tmp_log" ]]; then
       echo "Fallback to gh api repos/${REPO}/actions/jobs/${JOB_ID}/logs ..."
-      gh api "repos/${REPO}/actions/jobs/${JOB_ID}/logs" > "${LOG_FILE}" 2>&1 || true
+      gh api "repos/${REPO}/actions/jobs/${JOB_ID}/logs" > "$tmp_log"
     fi
+    if [[ ! -s "$tmp_log" ]]; then
+      echo "No log available for job ${JOB_ID}." >&2
+      exit 1
+    fi
+    mv -- "$tmp_log" "$LOG_FILE"
+    trap - EXIT
   else
     echo ""
     echo "Using cached log: ${LOG_FILE}"
